@@ -337,6 +337,9 @@ func (c *LocalReusableWorkflowCache) writeFailure(key string, f reusableFailure)
 }
 
 func (c *LocalReusableWorkflowCache) writeCache(key string, val *ReusableWorkflowMetadata) {
+	if c.cache == nil {
+		return // The null cache remembers nothing
+	}
 	c.mu.Lock()
 	c.cache[key] = val
 	c.mu.Unlock()

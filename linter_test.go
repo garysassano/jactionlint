@@ -614,6 +614,48 @@ func TestLinterLintStdinReadError(t *testing.T) {
 	}
 }
 
+// Linting several files outside of a project shares the null reusable workflow cache, which an
+// invalid "uses:" of a reusable workflow call must not write to.
+func TestLinterLintFilesInvalidWorkflowCallOutsideProject(t *testing.T) {
+	dir := t.TempDir()
+	if p, err := findProject(dir); err != nil || p != nil {
+		t.Skipf("temporary directory %q is inside a project", dir)
+	}
+	files := map[string]string{
+		"self.yaml":   "on: push\njobs:\n  call:\n    uses: $/\n",
+		"format.yaml": "on: push\njobs:\n  call:\n    uses: foo/workflow.yml@main\n",
+		"plain.yaml":  "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n",
+	}
+	paths := make([]string, 0, len(files))
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+
+	l, err := NewLinter(io.Discard, &LinterOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs, err := l.LintFiles(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := map[string]bool{}
+	for _, e := range errs {
+		if e.ID == "invalid-workflow-call" {
+			reported[filepath.Base(e.Filepath)] = true
+		}
+	}
+	for _, name := range []string{"self.yaml", "format.yaml"} {
+		if !reported[name] {
+			t.Errorf("invalid-workflow-call was not reported in %s: %v", name, errs)
+		}
+	}
+}
+
 func TestLinterPathsNotFound(t *testing.T) {
 	l, err := NewLinter(io.Discard, &LinterOptions{})
 	if err != nil {
